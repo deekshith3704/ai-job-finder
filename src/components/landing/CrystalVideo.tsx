@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 /**
  * Plays /hero/crystal.mp4 and removes its light-grey studio background live,
@@ -62,48 +62,78 @@ function compile(gl: WebGLRenderingContext, type: number, src: string) {
   return s;
 }
 
-function useKeyedVideo(video: React.RefObject<HTMLVideoElement | null>, canvases: React.RefObject<HTMLCanvasElement | null>[]) {
+type Ctx = { gl: WebGLRenderingContext; prog: WebGLProgram; buf: WebGLBuffer; tex: WebGLTexture };
+
+/** Compiles the keying shader on one canvas. Returns null if WebGL is unavailable. */
+function setup(cv: HTMLCanvasElement): Ctx | null {
+  const gl = cv.getContext("webgl", { premultipliedAlpha: true, alpha: true });
+  if (!gl || gl.isContextLost()) return null;
+  const prog = gl.createProgram()!;
+  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VERT));
+  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FRAG));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+  const buf = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "p");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const tex = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform3f(gl.getUniformLocation(prog, "bg"), 0.86, 0.865, 0.87);
+  gl.uniform1f(gl.getUniformLocation(prog, "boost"), 1.35);
+  return { gl, prog, buf, tex };
+}
+
+/**
+ * Runs once per mount, not on every parent re-render: sets up WebGL, draws each video frame,
+ * rebuilds itself if the browser drops the context, and frees GPU memory on unmount.
+ */
+function useKeyedVideo(
+  video: React.RefObject<HTMLVideoElement | null>,
+  main: React.RefObject<HTMLCanvasElement | null>,
+  refl: React.RefObject<HTMLCanvasElement | null>
+) {
   useEffect(() => {
     const v = video.current;
-    if (!v) return;
+    const canvases = [main.current, refl.current].filter((c): c is HTMLCanvasElement => !!c);
+    if (!v || canvases.length === 0) return;
 
-    const ctxs = canvases
-      .map((r) => r.current)
-      .filter(Boolean)
-      .map((cv) => {
-        const gl = cv!.getContext("webgl", { premultipliedAlpha: true, alpha: true })!;
-        const prog = gl.createProgram()!;
-        gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VERT));
-        gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FRAG));
-        gl.linkProgram(prog);
-        gl.useProgram(prog);
-        const buf = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-        const loc = gl.getAttribLocation(prog, "p");
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.uniform3f(gl.getUniformLocation(prog, "bg"), 0.86, 0.865, 0.87);
-        gl.uniform1f(gl.getUniformLocation(prog, "boost"), 1.35);
-        return { gl, cv: cv! };
-      });
+    const ctxs = new Map<HTMLCanvasElement, Ctx>();
+    const init = (cv: HTMLCanvasElement) => {
+      const c = setup(cv);
+      if (c) ctxs.set(cv, c);
+      else ctxs.delete(cv);
+    };
+    canvases.forEach(init);
+
+    const onLost = (e: Event) => {
+      e.preventDefault(); // lets the browser restore the context
+      ctxs.delete(e.target as HTMLCanvasElement);
+    };
+    const onRestored = (e: Event) => init(e.target as HTMLCanvasElement);
+    canvases.forEach((cv) => {
+      cv.addEventListener("webglcontextlost", onLost);
+      cv.addEventListener("webglcontextrestored", onRestored);
+    });
 
     let raf = 0;
     const draw = () => {
       // the clip's first frame is black: loop from 0.1s and never draw it
       if (v.currentTime > v.duration - 0.08) v.currentTime = 0.1;
       if (v.readyState >= 2 && v.currentTime >= 0.05) {
-        for (const { gl, cv } of ctxs) {
-          if (cv.width !== v.videoWidth) {
-            cv.width = v.videoWidth / 2;
-            cv.height = v.videoHeight / 2;
-            gl.viewport(0, 0, cv.width, cv.height);
+        const w = v.videoWidth / 2;
+        const h = v.videoHeight / 2;
+        for (const [cv, { gl }] of ctxs) {
+          if (cv.width !== w || cv.height !== h) {
+            cv.width = w;
+            cv.height = h;
+            gl.viewport(0, 0, w, h);
           }
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
           gl.clearColor(0, 0, 0, 0);
@@ -114,18 +144,40 @@ function useKeyedVideo(video: React.RefObject<HTMLVideoElement | null>, canvases
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
-    const restart = () => { v.currentTime = 0.1; v.play().catch(() => {}); };
+
+    const restart = () => {
+      v.currentTime = 0.1;
+      v.play().catch(() => {});
+    };
     v.addEventListener("ended", restart);
     v.play().catch(() => {});
-    return () => { cancelAnimationFrame(raf); v.removeEventListener("ended", restart); };
-  }, [video, canvases]);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      v.removeEventListener("ended", restart);
+      v.pause();
+      canvases.forEach((cv) => {
+        cv.removeEventListener("webglcontextlost", onLost);
+        cv.removeEventListener("webglcontextrestored", onRestored);
+      });
+      // free GPU resources. The context itself is kept: Next.js may keep this page alive in the
+      // background and re-run this effect on the same canvas when the user comes back.
+      for (const { gl, prog, buf, tex } of ctxs.values()) {
+        gl.deleteTexture(tex);
+        gl.deleteBuffer(buf);
+        gl.deleteProgram(prog);
+      }
+      ctxs.clear();
+    };
+  }, [video, main, refl]);
 }
 
-export default function CrystalVideo() {
+// memo: typing in a form next to the crystal must not re-render it
+export default memo(function CrystalVideo() {
   const video = useRef<HTMLVideoElement>(null);
   const main = useRef<HTMLCanvasElement>(null);
   const refl = useRef<HTMLCanvasElement>(null);
-  useKeyedVideo(video, [main, refl]);
+  useKeyedVideo(video, main, refl);
   const TIP = 91; // crystal tip height, as % of the video frame
 
   return (
@@ -204,4 +256,4 @@ export default function CrystalVideo() {
       </div>
     </div>
   );
-}
+});

@@ -85,3 +85,20 @@ body {
 @media (max-width: 1023px) {
   .float-card { animation: none; transform: none; }
 }
+
+/* Resume builder: "Download PDF" prints only the resume page */
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { background: #fff !important; }
+  body * { visibility: hidden; }
+  #resume-print, #resume-print * { visibility: visible; }
+  #resume-print {
+    position: absolute; inset: 0 auto auto 0;
+    width: 210mm; max-width: none; aspect-ratio: auto; min-height: 297mm;
+    border-radius: 0; box-shadow: none; padding: 16mm;
+  }
+}
+
+/* Horizontal tab rows: keep scrolling but hide the bar */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

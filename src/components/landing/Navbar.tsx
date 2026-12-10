@@ -46,7 +46,7 @@ export function Navbar() {
         </span>
       </Link>
 
-      <nav className="hidden items-center gap-12 md:flex" aria-label="Main">
+      <nav className="hidden items-center gap-8 lg:flex xl:gap-12" aria-label="Main">
         {links.map(([label, href]) => {
           const on = isActive(href);
           return (
@@ -65,20 +65,25 @@ export function Navbar() {
         })}
       </nav>
 
-      <Link
-        href="/register"
-        className="group hidden items-center gap-2 rounded-full border border-white/25 bg-white/[0.03] px-6 py-3 text-[15px] font-medium backdrop-blur transition hover:border-iris-400/70 hover:bg-iris-500/10 md:flex"
-      >
-        Get Started
-        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-      </Link>
+      <div className="hidden items-center gap-2 lg:flex">
+        <Link href="/login" className="rounded-full px-4 py-3 text-[15px] font-medium text-white/75 transition hover:text-white">
+          Log in
+        </Link>
+        <Link
+          href="/register"
+          className="group flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.03] px-6 py-3 text-[15px] font-medium backdrop-blur transition hover:border-iris-400/70 hover:bg-iris-500/10"
+        >
+          Get Started
+          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      </div>
 
       <button
         aria-label="Open menu"
         aria-expanded={open}
         aria-controls="mobile-menu"
         onClick={() => setOpen(true)}
-        className="rounded-lg border border-white/15 p-2 md:hidden"
+        className="rounded-lg border border-white/15 p-2 lg:hidden"
       >
         <Menu className="h-5 w-5" />
       </button>
@@ -95,7 +100,7 @@ export function Navbar() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="fixed inset-0 z-50 flex flex-col bg-[#05040b]/95 px-6 py-6 backdrop-blur-xl md:hidden"
+            className="fixed inset-0 z-50 flex flex-col bg-[#05040b]/95 px-6 py-6 backdrop-blur-xl lg:hidden"
           >
             <div className="flex items-center justify-between">
               <Link href="/" onClick={() => setOpen(false)} className="flex items-center gap-2.5">
